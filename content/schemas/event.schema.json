@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RasaOS/module-schedule/blob/main/content/schemas/event.schema.json",
+  "title": "Event — rasa.module.schedule (records-family/1)",
+  "description": "A calendar event aligned with the iCalendar VEVENT (RFC 5545): one file under schedule/<calendar>/, its title (SUMMARY) as the H1 and its description as the rest of the body. The calendar is the directory the file sits in; there is no calendar key. A timed event stores RFC 3339 start/end with the offset of its IANA tz at that instant; an all-day event stores dates with an exclusive end. 'All-day', 'past' and 'done' are derived, never stored. Field law for the frontmatter; cross-record law (recurrence, overrides, history) is in .claude/schedule-rules.md.",
+  "type": "object",
+  "x-id-prefix": "EVT",
+  "x-title": "required",
+  "x-key-order": ["id", "created", "created_by", "updated", "status", "start", "end", "tz", "location", "type", "account", "organizer", "attendees", "rrule", "exdate", "rdate", "recurrence_of", "recurrence_id", "alarms", "transparency", "class", "tags", "url", "uid"],
+  "x-refs": {"account": ["acct"], "organizer": ["CARD"], "attendees": {"field": "who", "prefixes": ["CARD"]}, "recurrence_of": ["EVT"]},
+  "required": ["id", "created", "created_by", "updated", "status", "start", "end"],
+  "additionalProperties": false,
+  "patternProperties": {"^x-[a-z0-9][a-z0-9_-]*$": {}},
+  "properties": {
+    "id": {"type": "string", "pattern": "^EVT-[0-9]{4,}$", "description": "Minted by `schedule new` / `schedule import`; never reused."},
+    "created": {"type": "string", "format": "date"},
+    "created_by": {"type": "string", "format": "actor"},
+    "updated": {"type": "string", "format": "date", "description": "Bumped by every tool edit; `schedule touch` after a hand edit."},
+    "status": {"type": "string", "enum": ["tentative", "confirmed", "cancelled"], "description": "RFC 5545 STATUS. Changed only by `schedule confirm` / `schedule cancel`, each logged as status=<old> -> status=<new>."},
+    "start": {"type": "string", "format": "date-or-date-time", "description": "DTSTART. A date (all-day) or an RFC 3339 datetime whose offset is tz's offset at that instant."},
+    "end": {"type": "string", "format": "date-or-date-time", "description": "DTEND, same form as start and after it. For an all-day event it is EXCLUSIVE: a one-day event on 2026-10-01 ends 2026-10-02."},
+    "tz": {"type": "string", "format": "iana-tz", "description": "The IANA timezone the event lives in; required when start is a datetime. Recurrence expands in this zone's wall clock."},
+    "location": {"type": "string", "minLength": 1, "description": "LOCATION: a place, an address, or a link."},
+    "type": {"type": "string", "format": "slug", "description": "The booking type (call, visit, appointment...). Declare to constrain: config `types`."},
+    "account": {"type": "string", "pattern": "^acct-[a-z0-9]+(?:-[a-z0-9]+)*$", "description": "The customer account this booking is for (rasa.module.crm, acct-<slug>). Omit for an internal event."},
+    "organizer": {"type": "string", "format": "cal-address", "description": "ORGANIZER: a contact card (CARD-0001) or mailto:<address>."},
+    "attendees": {
+      "type": "array", "minItems": 1,
+      "description": "ATTENDEE list. `who` appears once per event (S-09).",
+      "items": {
+        "type": "object",
+        "x-key-order": ["who", "name", "role", "rsvp"],
+        "required": ["who", "role", "rsvp"],
+        "additionalProperties": false,
+        "properties": {
+          "who": {"type": "string", "format": "cal-address"},
+          "name": {"type": "string", "minLength": 1, "description": "Display name (CN) for a mailto: attendee. A contact card carries its own name, so a card attendee never repeats it."},
+          "role": {"type": "string", "enum": ["chair", "required", "optional", "non-participant"]},
+          "rsvp": {"type": "string", "enum": ["needs-action", "accepted", "declined", "tentative", "delegated"]}
+        },
+        "if": {"required": ["who"], "properties": {"who": {"pattern": "^CARD-"}}},
+        "then": {"not": {"required": ["name"]}, "x-not-message": "a contact card carries its own name; `name` is only for a mailto: attendee"}
+      }
+    },
+    "rrule": {"type": "string", "format": "rrule", "description": "RRULE, RFC 5545 subset: FREQ (DAILY|WEEKLY|MONTHLY|YEARLY), INTERVAL, COUNT xor UNTIL, BYDAY (+/-ordinals for MONTHLY/YEARLY), BYMONTHDAY (+/-), BYMONTH, BYSETPOS, WKST."},
+    "exdate": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "format": "date-or-date-time"}, "description": "EXDATE: instances removed from the series, in the same form as start."},
+    "rdate": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "format": "date-or-date-time"}, "description": "RDATE: extra instances, in the same form as start."},
+    "recurrence_of": {"type": "string", "pattern": "^EVT-[0-9]{4,}$", "description": "On an override: the recurring event whose one instance this record replaces."},
+    "recurrence_id": {"type": "string", "format": "date-or-date-time", "description": "On an override: RECURRENCE-ID, the original start of the instance it replaces."},
+    "alarms": {
+      "type": "array", "minItems": 1,
+      "description": "VALARM intents. Nothing is delivered by this module; `schedule alarms` lists what is due.",
+      "items": {
+        "type": "object",
+        "x-key-order": ["trigger", "action"],
+        "required": ["trigger", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "trigger": {"type": "string", "anyOf": [{"format": "duration"}, {"format": "date-time"}], "x-anyOf-message": "must be an ISO 8601 duration relative to the start (-PT15M) or an absolute RFC 3339 datetime"},
+          "action": {"type": "string", "enum": ["display", "audio"]}
+        }
+      }
+    },
+    "transparency": {"type": "string", "enum": ["busy", "free"], "description": "TRANSP. Absent = busy. A free event never blocks time or conflicts."},
+    "class": {"type": "string", "enum": ["public", "private", "confidential"], "description": "CLASS."},
+    "tags": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "format": "slug"}, "description": "CATEGORIES. Declare to constrain: config `tags`."},
+    "url": {"type": "string", "format": "uri"},
+    "uid": {"type": "string", "minLength": 1, "maxLength": 255, "pattern": "^\\S(?:.*\\S)?$", "description": "The external UID, kept for idempotent .ics round trips. Absent: the event exports as <id>@rasa.local."}
+  },
+  "allOf": [
+    {"if": {"required": ["start"], "properties": {"start": {"format": "date-time"}}}, "then": {"required": ["tz"]}},
+    {"if": {"required": ["recurrence_of"]}, "then": {"required": ["recurrence_id"]}},
+    {"if": {"required": ["recurrence_id"]}, "then": {"required": ["recurrence_of"]}}
+  ]
+}

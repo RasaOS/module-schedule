@@ -1,0 +1,67 @@
+# schedule/schedule.config.yml — what this project declares to rasa.module.schedule.
+#
+# PARSING. Read by the same strict parser as every event (records-family/1):
+#   * comments are WHOLE lines. A '#' after a value is an error, not a comment.
+#   * a value is text, a flow list [a, b], a flow map {k: v}, or a block list of
+#     flow maps (two spaces, dash, space). To say nothing, omit the key.
+#
+# Every key except `schema` is optional, and reading a calendar needs none of
+# them — but EVERY COMMAND THAT WRITES AN EVENT REFUSES until `timezone` is
+# declared (see .claude/schedule-gate.md for why). Until then, reads show UTC.
+#
+# DECLARE TO CONSTRAIN. Every list below works the same way: leave it empty
+# and anything well-formed is accepted; fill it and it becomes a closed
+# vocabulary the validator holds every event to.
+
+schema: rasa.module.schedule/1
+
+
+# timezone — THE HARD-STOP. The home timezone, as an IANA name. It is what a
+# bare time like "tomorrow 9am" means here, and what the agenda shows. An event
+# in another city still keeps its own zone (`schedule new --tz Europe/Paris`).
+#   timezone: America/New_York
+#   timezone: Europe/London
+# timezone: America/New_York
+
+
+# default_calendar — where `schedule new` files an event given no --in.
+# default_calendar: main
+
+# calendars — the calendars events may live in (each is a directory under
+# schedule/). Empty: any lower-case name works and calendars appear as you
+# file into them. Declared: closed, and default_calendar must be one of them.
+#   calendars:
+#     - {id: main, name: Main, color: "#3366cc"}
+#     - {id: family, name: Family, color: "#2e8b57"}
+calendars: []
+
+
+# types — booking types (optional on every event).
+#   types: [call, meeting, visit, appointment]
+types: []
+
+# tags — labels (exported as CATEGORIES).
+#   tags: [billable, travel]
+tags: []
+
+
+# working_hours — one HH:MM-HH:MM range per working day, in the home timezone;
+# a day left out is not a working day. `schedule free` searches inside these
+# hours; `schedule new` notes an event that falls outside them. Quote the
+# ranges. Omit the key entirely to search whole days.
+#   working_hours: {mon: "09:00-17:00", tue: "09:00-17:00", wed: "09:00-17:00", thu: "09:00-17:00", fri: "09:00-17:00"}
+
+
+# default_alarms — alarm intents `schedule new` adds when no --alarm is given
+# (--no-alarm skips them). Nothing delivers an alarm; `schedule alarms` lists
+# what is due. Triggers are ISO 8601 offsets from the start.
+#   default_alarms:
+#     - {trigger: -PT15M, action: display}
+
+
+# actors — who may appear in created_by and the history. Empty: any handle.
+#   actors: [chazz, claude]
+actors: []
+
+# default_actor — used when neither --by nor $RASA_ACTOR is given.
+# default_actor: chazz

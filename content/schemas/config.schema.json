@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/RasaOS/module-schedule/blob/main/content/schemas/config.schema.json",
+  "title": "schedule/schedule.config.yml — rasa.module.schedule (records-family/1)",
+  "description": "What a project declares to rasa.module.schedule. Every key except `schema` is optional and a project with no config file is valid for reading — but every command that writes an event refuses until `timezone` is declared. Every list follows declare-to-constrain: absent or [] = free; non-empty = closed.",
+  "type": "object",
+  "x-kind": "config",
+  "x-key-order": ["schema", "timezone", "default_calendar", "calendars", "types", "tags", "working_hours", "default_alarms", "actors", "default_actor"],
+  "required": ["schema"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "rasa.module.schedule/1"},
+    "timezone": {"type": "string", "format": "iana-tz", "description": "THE HARD-STOP: the home timezone (IANA). What a bare time means here, and what reads display in. No event is written until it is declared."},
+    "default_calendar": {"type": "string", "format": "slug", "description": "Where `schedule new` files an event given no --in. Default: main."},
+    "calendars": {
+      "type": "array",
+      "description": "Declare to constrain: the calendars (directories under schedule/) events may live in.",
+      "items": {
+        "type": "object",
+        "x-key-order": ["id", "name", "color"],
+        "required": ["id"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "format": "slug"},
+          "name": {"type": "string", "minLength": 1},
+          "color": {"type": "string", "format": "color"}
+        }
+      }
+    },
+    "types": {"type": "array", "uniqueItems": true, "items": {"type": "string", "format": "slug"}, "description": "Booking types (call, meeting, visit, appointment...)."},
+    "tags": {"type": "array", "uniqueItems": true, "items": {"type": "string", "format": "slug"}},
+    "working_hours": {
+      "type": "object",
+      "description": "Per weekday, one HH:MM-HH:MM range in the home timezone; a day left out is not a working day. `schedule free` looks for gaps inside these hours.",
+      "x-key-order": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+      "additionalProperties": false,
+      "properties": {
+        "mon": {"type": "string", "format": "hhmm-range"},
+        "tue": {"type": "string", "format": "hhmm-range"},
+        "wed": {"type": "string", "format": "hhmm-range"},
+        "thu": {"type": "string", "format": "hhmm-range"},
+        "fri": {"type": "string", "format": "hhmm-range"},
+        "sat": {"type": "string", "format": "hhmm-range"},
+        "sun": {"type": "string", "format": "hhmm-range"}
+      }
+    },
+    "default_alarms": {
+      "type": "array",
+      "description": "Alarms `schedule new` adds when no --alarm is given (--no-alarm skips them).",
+      "items": {
+        "type": "object",
+        "x-key-order": ["trigger", "action"],
+        "required": ["trigger", "action"],
+        "additionalProperties": false,
+        "properties": {
+          "trigger": {"type": "string", "format": "duration"},
+          "action": {"type": "string", "enum": ["display", "audio"]}
+        }
+      }
+    },
+    "actors": {"type": "array", "uniqueItems": true, "items": {"type": "string", "format": "actor"}},
+    "default_actor": {"type": "string", "format": "actor"}
+  }
+}

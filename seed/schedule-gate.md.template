@@ -1,118 +1,82 @@
-# Schedule-Gate
+# Schedule gate — this project's seam for rasa.module.schedule
 
-**This file is yours.** `rasa.module.schedule` ships the portable
-bookings-as-records spine (`.claude/schedule-rules.md` + the `/book`,
-`/schedule`, `/remind` skills), but it deliberately does not decide the four
-things that vary per project:
+This file is **project-owned**. `rasa.module.schedule` copied it once at
+install (`skip-if-exists`) and will never overwrite it. It holds the
+judgement the module cannot make for you: **how this project books time,
+what a confirmed booking means here, and which reminders matter.**
 
-1. **Working hours** — when bookings normally fall,
-2. **Timezone** — what a bare datetime means here,
-3. **Booking types** — your `type` vocabulary, and
-4. **Reminder policy** — default lead times + how a reminder is meant to fire.
+The machine half of the seam lives in `schedule/schedule.config.yml`,
+because the tools check it: the home `timezone`, the `calendars`, the
+booking `types`, `tags`, `working_hours` and `default_alarms`. **Every
+command that writes an event refuses until `timezone` is declared there** —
+what "tomorrow at 9" means is the one inference this module refuses to make.
 
-This file is where you define all four. The skills read it: `/book` prompts
-from your type list and stamps your timezone; `/remind` honors your reminder
-policy. Fill in the sections below — honest defaults are shown; replace them.
-
----
-
-## working_hours (EDIT THIS)
-
-The hours bookings normally fall within. Informational — the module does not
-enforce them, but `/book` and a human reviewer use them to flag a booking
-that lands outside normal hours.
-
-```
-working_hours:
-  # days:  Mon–Fri
-  # start: 09:00
-  # end:   17:00
-```
+`/event` and `/agenda` read this file before they act. Fill in the four
+sections. Honest defaults are shown; replace them.
 
 ---
 
-## timezone (EDIT THIS)
+## 1. Working-hours intent
 
-The default timezone for bookings that don't carry an explicit offset. Bare
-datetimes in the ledger are interpreted against this. A booking may override
-it with its own offset (a booking in another city keeps that city's offset).
+The config's `working_hours` say *when*; this section says *how*. Anything a
+person would object to that a clock range cannot express:
 
-```
-timezone:
-  # America/New_York
-```
+- buffers ("15 minutes between customer calls"), limits ("no more than four
+  visits a day"), preferred slots ("site visits Tuesday to Thursday
+  mornings"), protected time ("no meetings Friday afternoon").
 
----
+> _Not yet declared._ Default: an event outside the working hours is filed
+> and flagged, never refused; the person decides.
 
-## booking_types (EDIT THIS)
+## 2. Booking policy
 
-Your `type` vocabulary — the values `type:` may take on a Booking. `/book`
-prompts from this list. Optionally give each a default duration so `/book`
-can fill `end` when the type implies a standard length. Defaults to `general`
-if you leave this empty.
+Who may book what, how far ahead, and what every booking must carry.
+Examples:
 
-```
-booking_types:
-  # - call:        30m
-  # - meeting:     60m
-  # - visit:       (no default; set end explicitly)
-  # - appointment: 30m
-```
+- a clinic: every appointment names the patient's contact card and an
+  `appointment` type; nothing is booked less than 24 hours ahead without
+  the front desk's say-so.
+- a field crew: every `visit` names an `account` and a `location`.
+- a writer: the calendar is personal; no bookings, no accounts.
 
----
+> _Not yet declared._ Default: an event needs a title and a time; `type`
+> and `account` are optional.
 
-## reminder_policy (EDIT THIS)
+## 3. What "confirmed" requires
 
-Default reminder lead time(s) and the channel/mechanism. The module records
-reminder *intent* only — it does **not** deliver notifications. `/remind`
-surfaces what's due per this policy; delivery (email, push, a cron job) is
-your project's concern, wired outside this module.
+An event is filed `confirmed` unless it is a hold (`--tentative`). Say what
+must be true before a hold becomes confirmed, and who may say so. Examples:
 
-```
-reminder_policy:
-  # default_lead: -1h        # offset resolved against the booking start
-  # channel:      (how a due reminder actually reaches someone — a pointer,
-  #                or "manual: /remind surfaces them, a human acts")
-```
+- the customer agreed in writing (a message or an email on file);
+- a deposit was received;
+- the person whose time it is said yes.
 
----
+> _Not yet declared._ Default: the person the event binds says it is agreed.
+> Never confirm on an inference.
 
-## Examples — delete the ones you don't need
+## 4. Reminder policy
 
-> Pick the block that matches your operation, paste it above, and tune it.
+Which events get which alarms, and what happens when one is due. The module
+records alarm **intents** only (`schedule alarms` lists what is due); it
+delivers nothing. Examples:
 
-### Sales / customer-engagement
+- every customer call: 15 minutes before; every site visit: the day before.
+- due alarms are read each morning by a scheduled job and sent to the team
+  chat — or simply read by a person.
 
-```
-timezone: America/New_York
-working_hours: { days: Mon–Fri, start: 08:00, end: 18:00 }
-booking_types:
-  - call:    30m
-  - meeting: 60m
-  - demo:    45m
-reminder_policy: { default_lead: -1h, channel: "manual" }
-```
-
-### Field / site operations
-
-```
-timezone: America/Chicago
-working_hours: { days: Mon–Sat, start: 07:00, end: 16:00 }
-booking_types:
-  - visit:      (set end explicitly)
-  - inspection: 90m
-reminder_policy: { default_lead: -1d, channel: "manual" }
-```
+> _Not yet declared._ Default: the config's `default_alarms` (none unless
+> you set them); nobody acts on a due alarm unless this section says who.
 
 ---
 
 ## Note on co-mounted modules
 
-If `rasa.module.scheduler` is mounted, it is the **generation engine** — when
-you need availability solving, recurrence, or conflict resolution, that runs
-there and writes the resulting bookings into `schedule/SCHEDULE.md`. This gate
-still defines your calendar conventions; the scheduler reads them too.
+If `rasa.module.scheduler` is mounted, it is the **generation engine**:
+when a schedule must be *computed* (availability, rosters, assigning people
+or rooms), it computes it and files the resulting events through
+`schedule`. This gate still states the project's booking conventions; the
+scheduler reads them too.
 
-External calendar sync (Google / Outlook / ICS) is a **design-only**
-Connections (SA-031) concern — not configured here, not implemented by this
-module. The ledger is the local source of truth.
+Sync with an outside calendar service is a Connections concern (canon task
+SA-031), not configured here. Calendar files (`.ics`) are how events move in
+and out today.

@@ -2,74 +2,77 @@
 
 **Canonical name:** `rasa.module.schedule`
 **Repo / folder:** `module-schedule`
-**Kind:** `module` (canon Spec §6)
-**Contract:** Element Contract v1.3.0
-**Version:** 0.1.0 (spine + spec + seam + ledger; skills are the build phase)
-**Status:** Local shell. Skill build gated on a real consumer declaring the module.
+**Kind:** `module` (mounts into a `domain` or a `tenant`)
+**Contract:** Element Contract v1.3.0 · records-family/1
+**Version:** 0.2.0
+**Status:** 0.2.0 built on branch `claude/records-family`; 0.1.3 is the published tag on [RasaOS/module-schedule](https://github.com/RasaOS/module-schedule).
 
 ## What this is
 
-The **bookings-as-records** module — a project-owned ledger of bookings
-(calls, meetings, visits, appointments) with reminders and dates, as portable
-git-versioned markdown. The **calendar face**, deliberately lightweight.
+The calendar, one event per file:
 
-One of six business-ops module shells (`leads`, `schedule`, `scheduler`,
-`contracts`, `invoices`, `field-log`) that give a domain or orchestrator a
-coherent, joined set of operational records. They join across modules by a
-shared customer handle (see the account spine).
+- **Events** in **calendars** (directories), timed or all-day, each in its
+  own IANA timezone — aligned with the iCalendar `VEVENT` (RFC 5545), so
+  `.ics` files go in and out without losing meaning.
+- **Recurring series** (an RRULE subset: daily, weekly, monthly, yearly;
+  "the last Friday", "the last working day"), with cancelled and moved
+  instances. Expanded in the event's own wall clock: a 09:00 meeting stays
+  at 09:00 through a daylight-saving change.
+- **People** (contact cards from `rasa.module.crm`, or email addresses),
+  roles and RSVPs; **alarm intents**; **bookings** (a `type` and a customer
+  `account`).
+- **Reading**: the agenda, free time inside working hours, clashes, due
+  alarms.
 
-## The record it owns — the Booking
+It refuses one guess: **no event is written until the calendar's home
+timezone is declared**.
 
-One record: the **Booking**, in `schedule/SCHEDULE.md`.
+## The records family
 
-| id | account? | title | type | start | end | all_day | location | attendees | status | reminder | notes |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+One of four modules built to one standard — **records-family/1** — with
+`rasa.module.notes` (notes and decisions), `rasa.module.crm` (the address
+book, accounts and sales funnel) and `rasa.module.messages` (email, texts,
+chat, calls, voicemail, letters). Same file grammar, same history log, same
+validator conventions, and references that resolve across all four when they
+are mounted together. The shared core (`records.py`) is byte-identical in
+each, and each module's release gate proves it.
 
-Lifecycle: `tentative → confirmed → done | cancelled`. Cancel over delete;
-the human confirms. Dates are absolute, ISO 8601, timezone-qualified. Full
-field semantics in `content/schedule-rules.md`.
+## Install
 
-## Element- vs project-owned files
+```bash
+bin/init /path/to/project
+```
 
-| File | Owner | Installs to | Policy |
-|---|---|---|---|
-| `content/schedule-rules.md` | Element | `.claude/schedule-rules.md` | file-replace (refreshes on upgrade) |
-| `seed/schedule-gate.md.template` | **Project** | `.claude/schedule-gate.md` | skip-if-exists (the seam) |
-| `seed/schedule/SCHEDULE.md.template` | **Project** | `schedule/SCHEDULE.md` | skip-if-exists (the live ledger) |
-| `seed/rasa.lock.json.template` | Project | `.claude/rasa.lock.json` | init-only-with-sha |
+Installs `.claude/schedule-rules.md`, `.claude/schemas/schedule/`, the
+`/event` and `/agenda` skills, and two programs — `.claude/bin/schedule` and
+`.claude/bin/check-schedule` — plus the project-owned `schedule/` calendar and
+the `.claude/schedule-gate.md` seam. Pure Python 3 standard library: nothing
+else to install, no network, no version control needed.
 
-`content/README.md` + `content/BUILD_PLAN.md` are author-time docs (opt-in;
-not installed into consumers).
+```bash
+# declare the home timezone first: timezone: America/New_York in schedule/schedule.config.yml
+.claude/bin/schedule new "Kickoff call" --start "tue 14:00" --for 30m --with jane@acme.example
+.claude/bin/schedule new "Standup" --start "mon 09:00" --for 15m --repeat "FREQ=WEEKLY;BYDAY=MO,WE,FR"
+.claude/bin/schedule agenda --week
+.claude/bin/schedule export --out calendar.ics
+.claude/bin/check-schedule
+```
 
-## The account spine
+## Boundary
 
-Every Booking references its customer by the shared **`@acct-<slug>`** handle
-— the same handle `leads`, `contracts`, `invoices`, and `field-log` use, so
-records join across the modules by shared key. The handle is optional here:
-internal bookings (standups, personal blocks) omit it. This module never owns
-the account's own record; the account hub is the missing primitive tracked as
-canon task **SA-032**.
+Records, not the generation engine. This module stores events and expands
+the recurrence they declare; **`rasa.module.scheduler`** computes schedules
+from constraints (availability, rosters, assignment) and files the results
+here. Calendar-service sync is a Connections concern (canon task SA-031);
+`.ics` files are the interchange today.
 
-## Skills deferred to the build phase
+## Layout
 
-The `/book`, `/schedule`, `/remind` skills are **not built** in v0.1.0. They
-are gated on a real consumer declaring `rasa.module.schedule` in its
-`requires.elements[]` (the `module.tasks` **extract-after-proof** precedent).
-Their contracts + the gate are in `content/BUILD_PLAN.md` (M-1..M-3).
-
-## Boundary (read this)
-
-- **Not the generation engine.** Availability solving, recurrence, conflict
-  resolution → `rasa.module.scheduler` (soft sibling). This module holds the
-  resulting bookings as records; it computes nothing.
-- **Not external calendar sync.** Google / Outlook / ICS is a **design-only**
-  Connections (SA-031) reference, not implemented here.
-
-## See also
-
-- `content/BUILD_PLAN.md` — full spec, skill contracts, the deferral gate.
-- `content/schedule-rules.md` — the installed spine.
-- `~/rAI/rasa-os/elements/module-notes/` — the shell precedent this mirrors.
-- `~/rAI/rasa-os/elements/module-scheduler/` — the generation-engine sibling.
-- Canon Spec §6 — the `module` kind. `ELEMENT_CONTRACT.md` §7 — install policies.
-- `~/rAI/rasa-os/elements/REGISTRY.md` — register this Element here on first ship.
+- `content/schedule-rules.md` — the installed law (family conventions + calendar law)
+- `content/schemas/` — event and config JSON Schemas
+- `content/bin/` — the `schedule` tool, the `check-schedule` validator, the `rasa_schedule` package (with `rrule.py` and `ics.py`)
+- `content/skills/` — `/event`, `/agenda`
+- `seed/` — the project-owned seam, config, history header and the default calendar placeholder
+- `content/BUILD_PLAN.md` — the design record
+- `bin/check-manifest` — the release gate (14 checks); `bin/init` — the installer
+- `tests/` — the family-core suite (identical in all four modules), the schedule suite and the engine suite

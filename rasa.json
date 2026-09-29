@@ -2,26 +2,35 @@
   "$schema": "https://rasa-os.github.io/schema/rasa.schema.v1.json",
   "contract_version": "1.3.0",
   "name": "rasa.module.schedule",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "kind": "module",
   "aliases": [
     "module-schedule"
   ],
-  "description": "Portable lightweight scheduling + date management (bookings, appointments, reminders) as project-owned records -- the calendar face, not the generation engine (see rasa.module.scheduler).",
+  "description": "Portable calendar, one record per file: events aligned with the iCalendar VEVENT (RFC 5545) in calendars (directories), with recurrence (an RRULE subset expanded in the event's own timezone, EXDATE, RDATE, per-instance overrides), attendees and organizers (contact cards or mailto:), RSVPs, alarm intents, booking types and customer accounts, and .ics import/export. Built to the records-family/1 standard shared with rasa.module.notes, rasa.module.crm and rasa.module.messages: a strict-YAML frontmatter grammar, JSON Schemas as the field law, an atomic CLI (.claude/bin/schedule) that writes every change with an append-only history line, and a validator (.claude/bin/check-schedule) that enforces every numbered invariant. The one thing it refuses to guess — the home timezone — is declared in schedule/schedule.config.yml; every command that writes an event hard-stops until it is. The records, not the generation engine: rasa.module.scheduler computes schedules from constraints and files the results here.",
   "source": {
     "repo": "https://github.com/RasaOS/module-schedule",
     "branch": "main"
   },
   "tier": "Pro",
   "capabilities": [
+    "schedule.events",
+    "schedule.calendars",
+    "schedule.recurrence",
+    "schedule.attendees",
+    "schedule.alarms",
+    "schedule.agenda",
+    "schedule.free-busy",
+    "schedule.conflict-detection",
+    "schedule.ics-interchange",
     "schedule.bookings",
-    "schedule.reminders",
-    "schedule.date-management",
-    "schedule.account-linkage"
+    "schedule.account-linkage",
+    "schedule.ledger-validation"
   ],
   "permissions": [
     "fs:read",
-    "fs:write"
+    "fs:write",
+    "shell:exec"
   ],
   "requires": {
     "parent_kind": [
@@ -32,86 +41,93 @@
   "rasa": {
     "role": "L1-mountable-capability",
     "shape_pattern": "toolkit",
-    "note": "The bookings-as-records module: the calendar FACE, deliberately lightweight. It owns ONE record -- the Booking (id, account?, title, type, start, end, all_day, location, attendees, status, reminder, notes) -- in a project-owned git-versioned markdown ledger (schedule/SCHEDULE.md), with the lifecycle tentative -> confirmed -> done | cancelled (cancel-over-delete; the human confirms). The spine it ships is content/schedule-rules.md: the record, the lifecycle, the date-management discipline (absolute ISO-8601 timezone-qualified datetimes; relative dates resolved-at-capture-then-stored-absolute; duration = end - start), and the boundaries. The ONE thing that varies per project -- working hours, timezone, booking types, reminder policy -- lives in the project-owned .claude/schedule-gate.md seam (skip-if-exists). ACCOUNT SPINE: every Booking references its customer by the shared @acct-<slug> handle (optional here -- internal bookings omit it), the same handle leads/contracts/invoices/field-log use; the account's own record lives on the engagement hub RasaOS doesn't yet have (canon task SA-032), so this module seeds no accounts registry. CRITICAL BOUNDARY: this module owns the records, NOT the generation engine -- availability solving / recurrence / conflict resolution is rasa.module.scheduler (soft ref, present-if-mounted). External calendar sync (Google/Outlook/ICS) is a DESIGN-ONLY soft reference to Connections (canon task SA-031) and is NOT implemented here. Reminder delivery is out of scope -- the record holds reminder INTENT only. DEFERRED skills (extract-after-proof, gated on a real consumer declaring the module in requires.elements[]; NOT built in v0.1.0): /book (add/confirm a booking), /schedule (agenda view), /remind (due reminders). See content/BUILD_PLAN.md M-1..M-3. Shell precedent: module.notes.",
+    "family": "records-family/1",
+    "note": "v0.2.0 FOLDS calendar events into this module (owner decision 2026-09-28): the v0.1.x Booking becomes the iCalendar-aligned Event, one file per event under schedule/<calendar>/ (EVT-nnnn; BKG-NNN retired). Booking status tentative/confirmed/cancelled is kept; 'done' is now derived (confirmed and ended); 'reminder' became VALARM-shaped alarm intents; 'all_day' is derived from the value form (dates, exclusive end). Recurrence is STORED and EXPANDED for display here (RRULE subset: FREQ DAILY/WEEKLY/MONTHLY/YEARLY, INTERVAL, COUNT xor UNTIL, BYDAY with ordinals, BYMONTHDAY, BYMONTH, BYSETPOS, WKST; EXDATE; RDATE; overrides via recurrence_of + recurrence_id), wall-clock in the event tz, DST-correct. The boundary with rasa.module.scheduler moves accordingly: schedule stores events and expands declared recurrence; scheduler generates new events from constraints (availability solving, assignment) and files them here. Built to the rasa.module.tasks v1.0.0 standard: numbered invariants (F-01..F-27 family, S-01..S-10 schedule), JSON Schemas under .claude/schemas/schedule/, one atomic CLI, an append-only schedule/history.tsv, and a validator. records.py (the family core) is byte-identical across notes/schedule/crm/messages; bin/check-manifest proves it. Removed on the module.tasks v1.0.0 precedent: the vendored source clone bin/init used to drop into the consumer tree, the identity stamp, the deployment seed, and the /sync /promote /whoami skills. No network ever: .ics files are the interchange; calendar sync is a Connections (canon task SA-031) concern. Cross-references into crm/notes/messages/tasks are SOFT: resolved when mounted, unverifiable-but-legal when not, never requires.elements[].",
     "identity": {
-      "one_liner": "the RasaOS module for scheduling",
+      "one_liner": "the RasaOS module for the calendar",
       "role": "module",
-      "subject": "scheduling",
-      "goal": "bring scheduling into a project as an installable RasaOS module"
+      "subject": "calendar events, recurring series and bookings",
+      "goal": "bring a structured, checkable calendar into a project as an installable RasaOS module"
     }
   },
   "element": {
-    "description": "Element-owned files mirrored into the install target's .claude/ per canon ELEMENT_CONTRACT.md §7. Refreshed on Element upgrade. The schedule-gate seam and the live SCHEDULE ledger are NOT here -- they are project-owned (see seed.files).",
+    "description": "Element-owned files mirrored into the install target per canon ELEMENT_CONTRACT.md §7. Refreshed on every Element upgrade, so nothing here holds project state. The gate seam, the config and the schedule/ calendar are NOT here — they are project-owned (see seed.files).",
     "files": [
       {
         "from": "content/schedule-rules.md",
         "to": ".claude/schedule-rules.md",
         "policy": "file-replace",
-        "note": "The portable bookings-as-records spine: the Booking record + its canonical field set, the tentative->confirmed->done|cancelled lifecycle, the shared @acct-<slug> account convention, the date-management discipline, and the scheduler/Connections boundaries. Element-owned; refreshed on upgrade. References .claude/schedule-gate.md for the per-project slice (hours/timezone/types/reminder policy); it hardcodes neither."
+        "note": "The law: the records-family/1 conventions (identical in all four family modules) followed by the calendar law — calendars, the event, time and timezones, recurrence and overrides, status, people, alarms, bookings, reading, .ics files. Every rule is marked with its invariant id or 'judgement'."
+      },
+      {
+        "from": "content/schemas/",
+        "to": ".claude/schemas/schedule/",
+        "policy": "directory-mirror",
+        "note": "JSON Schemas (draft 2020-12 subset) for the event and schedule.config.yml. Both the interop artifact and the enforced field law: records.py evaluates them, with the module's rrule and cal-address formats registered by model.py."
+      },
+      {
+        "from": "content/skills/",
+        "to": ".claude/skills/",
+        "policy": "directory-mirror",
+        "note": "The two calendar skills — /event (write) and /agenda (read). Only names inside this module's vocabulary: directory-mirror overwrites same-named skills silently."
+      },
+      {
+        "from": "content/bin/",
+        "to": ".claude/bin/",
+        "policy": "directory-mirror",
+        "note": "The two programs (schedule, check-schedule) and their package rasa_schedule/ (records.py family core, model, validate, cli, rrule, ics, FAMILY). Pure standard library; no network, no version control. Overlays .claude/bin/ without deleting other modules' programs."
       },
       {
         "from": "content/README.md",
         "to": "content/README.md",
         "policy": "opt-in",
-        "note": "Describes what this module ships and how it installs. Fork/author-time doc; not installed into consumer projects."
+        "note": "What this module ships and where each file lands. Author-time; not installed."
       },
       {
         "from": "content/BUILD_PLAN.md",
         "to": "content/BUILD_PLAN.md",
         "policy": "opt-in",
-        "note": "The v0.1.0 specification + build plan (the Booking entity model, the lifecycle, the schedule-gate seam, the deferred /book /schedule /remind skills gated per extract-after-proof, the scheduler/SA-031/SA-032 boundaries, the honest-scope deferral). Author-time doc; not installed into consumer projects."
-      },
-      {
-        "from": "content/skills/",
-        "to": ".claude/skills/",
-        "policy": "opt-in",
-        "note": "Skill scaffold (opt-in). The generic /sync + /promote below install (directory-mirror); other skills stay opt-in."
-      },
-      {
-        "from": "content/skills/sync/",
-        "to": ".claude/skills/sync/",
-        "policy": "directory-mirror",
-        "note": "Generic /sync — smart-pull upstream Element changes via the kit/<element>/ clone (canon SA-024)."
-      },
-      {
-        "from": "content/skills/promote/",
-        "to": ".claude/skills/promote/",
-        "policy": "directory-mirror",
-        "note": "Generic /promote — smart-push local changes back upstream via the kit/<element>/ clone (canon SA-024)."
+        "note": "The design record: why Booking folded into Event, the recurrence and timezone decisions, the invariant map, the scheduler boundary, what is deferred. Author-time; not installed."
       }
     ]
   },
   "seed": {
-    "description": "One-time, project-owned files copied at install only (skip-if-exists), per canon ELEMENT_CONTRACT.md §7. These belong to the consuming project after install and are never overwritten on Element upgrade -- the project's schedule-gate adapter seam and its live booking ledger.",
+    "description": "One-time, project-owned files copied at install only (skip-if-exists / init-only-with-sha), per canon ELEMENT_CONTRACT.md §7. They belong to the project the moment they land and are never overwritten by an Element upgrade.",
     "files": [
       {
         "from": "seed/schedule-gate.md.template",
         "to": ".claude/schedule-gate.md",
         "policy": "skip-if-exists",
-        "note": "The per-project adapter seam -- the ONE thing that varies per project: working hours, timezone, booking types (the type vocabulary + optional default durations), and reminder policy. Project-owned; the project fills it. /book reads the types + timezone; /remind honors the reminder policy. Ships with honest defaults + commented examples; placeholder-free per the documented skip-if-exists policy gap."
+        "note": "The judgement half of the seam: working-hours intent, booking policy, what 'confirmed' requires, reminder policy. The machine half (timezone, calendars, types, working_hours, default_alarms) is in schedule/schedule.config.yml."
       },
       {
-        "from": "seed/schedule/SCHEDULE.md.template",
-        "to": "schedule/SCHEDULE.md",
+        "from": "seed/schedule/schedule.config.yml.template",
+        "to": "schedule/schedule.config.yml",
         "policy": "skip-if-exists",
-        "note": "The live booking ledger -- one entry per Booking, ordered by start, with the BKG-NNN id + lifecycle + legend. Project-owned; grows over the project's life. Cancel or mark done -- never delete. Placeholder-free per the documented skip-if-exists policy gap."
+        "note": "What the project declares: the home timezone (the hard-stop — commented out until the project chooses), calendars, booking types, tags, working hours, default alarms, actors, default_actor."
+      },
+      {
+        "from": "seed/schedule/history.tsv.template",
+        "to": "schedule/history.tsv",
+        "policy": "skip-if-exists",
+        "note": "The append-only history log, header row only. Written by the schedule tool, never by hand."
+      },
+      {
+        "from": "seed/schedule/main/.keep",
+        "to": "schedule/main/.keep",
+        "policy": "skip-if-exists",
+        "note": "The default calendar (bin/init does not implement scaffold.directories, so directories ship as placeholders)."
       },
       {
         "from": "seed/rasa.lock.json.template",
         "to": ".claude/rasa.lock.json",
         "policy": "init-only-with-sha",
-        "note": "Stamped with the Element HEAD commit SHA at init time. Lockfile shape per canon Spec §6 (Connection Contract). When co-installed under a parent that also stamps a lockfile, the parent's is authoritative (single-writer-per-path). Substitutes {{ELEMENT_NAME}}, {{ELEMENT_KIND}}, {{ELEMENT_VERSION}}, {{ELEMENT_REPO}}, {{ELEMENT_BRANCH}}, {{ELEMENT_SHA}}, {{TODAY}} via bin/init."
-      },
-      {
-        "from": "seed/rasa-deployment.md.template",
-        "to": ".claude/rasa-deployment.md",
-        "policy": "skip-if-exists",
-        "note": "The DEPLOYMENT identity layer (SA-025) — project-owned; what this project is, for whom, on what platform. bin/init generates the element layer (.claude/rasa-identity.md) from rasa.identity every install."
+        "note": "Stamped with the Element HEAD SHA at init; written only when absent. When co-installed under a parent that stamps its own lockfile, the parent's is authoritative (single-writer-per-path, Lock L-004)."
       }
     ]
   },
   "scaffold": {
-    "description": "Empty directories created at init by the declarative installer.",
+    "description": "bin/init does not implement scaffold.directories; the schedule/ directories ship as seed .keep placeholders instead, so this stays empty rather than declaring something nothing performs.",
     "directories": []
   }
 }
